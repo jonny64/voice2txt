@@ -44,8 +44,8 @@
 - [x] `git add`
 
 ### Task 3: full nemotron run
-- [ ] `OUT_DIR=out/nemotron node ogg_split.js in/1790770744.46440_965625.ogg` → 7 parts; nemotron envs `node ogg2txt.js …` → 7× tagged `.txt`, `failed=0`; grep-validate line regex on all 7
-- [ ] `git add`
+- [x] `OUT_DIR=out/nemotron node ogg_split.js in/1790770744.46440_965625.ogg` → 7 parts; nemotron envs `node ogg2txt.js …` → 7× tagged `.txt`, `failed=0`; grep-validate line regex on all 7
+- [x] `git add`
 
 ### Task 4: summary end-to-end
 **Files:** Modify `ogg_summary_prompt.txt`
