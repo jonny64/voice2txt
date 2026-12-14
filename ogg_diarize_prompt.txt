@@ -1,0 +1,1 @@
+This is a two-speaker phone call. Put speaker tags <spk:0> and <spk:1> on the transcription, tagging every speaker change.

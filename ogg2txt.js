@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // ogg2txt.js <in/file.ogg> [max_parts] — transcribe out/<stem>/<stem>_part_*.ogg via the ASR endpoint (envs: BASE_URL/API_KEY/ASR_MODEL — OpenRouter Whisper or local Ollama), verbose_json.
 // Per part: <part>.json (raw response) + <part>.txt (lines "[MM:SS] text", absolute time in the source file).
+// DIARIZE_PROMPT=<file>: file content sent as the 'prompt' form field — Nemotron <spk:N> speaker tags land 1:1 in the .txt as "[MM:SS] [spk:N] text" lines; unset → request identical to today.
 // Idempotent: skips parts that already have a .txt. Missing parts are transcribed sequentially (one ASR request at a time).
 const {existsSync, readdirSync, readFileSync, writeFileSync, unlinkSync} = require ('node:fs')
 const {basename, join} = require ('node:path')
@@ -22,6 +23,16 @@ if (!Number.isFinite (STRIDE) || STRIDE <= 0) {
 }
 const MAX_TIME_MS  = 120_000
 const RETRIES      = 3
+
+// DIARIZE_PROMPT=<file>: file content sent as the 'prompt' form field (Nemotron <spk:N> speaker tags); missing file → error
+let DIARIZE_PROMPT = null
+if (process.env.DIARIZE_PROMPT) {
+    try { DIARIZE_PROMPT = readFileSync (process.env.DIARIZE_PROMPT, 'utf8') }
+    catch (err) {
+        console.error (`error: cannot read DIARIZE_PROMPT file '${process.env.DIARIZE_PROMPT}': ${err.message}`)
+        process.exit (1)
+    }
+}
 
 const _ts    = sec => `[${String (Math.floor (sec / 60)).padStart (2, '0')}:${String (Math.floor (sec % 60)).padStart (2, '0')}]`
 const _sleep = ms => new Promise (r => setTimeout (r, ms))
@@ -81,6 +92,7 @@ async function _transcribe ({part, i, base}, total) {
     const fd = new FormData ()
     fd.append ('model', MODEL)
     fd.append ('response_format', 'verbose_json')
+    if (DIARIZE_PROMPT !== null) fd.append ('prompt', DIARIZE_PROMPT)
     fd.append ('file', new Blob ([readFileSync (wav)], {type: 'audio/wav'}), part.replace (/\.ogg$/, '.wav'))
     unlinkSync (wav) // the Blob already holds the bytes in memory
 
@@ -103,8 +115,23 @@ async function _transcribe ({part, i, base}, total) {
 
             writeFileSync (`${base}.json`, body)
             const off = parseInt (part.match (/_part_(\d+)\.ogg$/) [1], 10) * STRIDE
-            // qwen3-asr prefixes every segment with "language <lang><asr_text>" — strip it; leading space normalized to whisper's format
-            const txt = j.segments.map (sg => `${_ts (off + sg.start)}${sg.text.replace (/^language [^<]*<asr_text>/, '').replace (/^\s*/, ' ')}`).join ('\n') + (j.segments.length ? '\n' : '')
+            // qwen3-asr prefixes every segment with "language <lang><asr_text>" — strip it; leading space normalized to whisper's format.
+            // <spk:N> tags (DIARIZE_PROMPT) split a segment into per-speaker "[MM:SS] [spk:N] text" lines, same ts for all fragments; no tags → one line as today
+            const txt = j.segments.map (sg => {
+                const ts    = _ts (off + sg.start)
+                const text  = sg.text.replace (/^language [^<]*<asr_text>/, '')
+                const parts = text.split (/<spk:(\d)>/)
+                if (parts.length === 1) return [`${ts}${text.replace (/^\s*/, ' ')}`] // splitter inert without tags
+                const lines = []
+                const pre = parts[0].trim ()
+                if (pre) lines.push (`${ts} ${pre}`) // untagged lead-in, if any
+                for (let k = 1; k < parts.length; k += 2) {
+                    const tag  = `[spk:${parts[k]}]` // model's <spk:N> → bracketed [spk:N], the plan's line format
+                    const body = (parts[k + 1] || '').trim ()
+                    lines.push (body ? `${ts} ${tag} ${body}` : `${ts} ${tag}`)
+                }
+                return lines
+            }).flat ().join ('\n') + (j.segments.length ? '\n' : '')
             writeFileSync (`${base}.txt`, txt)
             const cost = j.usage?.cost ?? 0
             console.log (`[${i}/${total}] ${part} -> ${txt.length} chars ($${cost})`)
