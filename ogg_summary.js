@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // ogg_summary.js <in/file.ogg> — build out/<stem>/<stem>_summary.txt («Поднимаемые вопросы», lines "[MM:SS] Вопрос?").
-// Requires every part .ogg to have a .txt (run ogg2txt.js first). Idempotent: skips if summary exists.
+// Sources are filename-derived from the part .ogg list: labeled mode (.label.txt) when every part has
+// one, plain mode (.txt) only when none do; mixed state errors with the exact missing parts. Idempotent: skips if summary exists.
 const {existsSync, readdirSync, readFileSync, writeFileSync} = require ('node:fs')
 const {basename, join} = require ('node:path')
 
@@ -40,13 +41,26 @@ async function main () {
     const oggs = existsSync (partDir)
         ? readdirSync (partDir).filter (n => n.startsWith (`${stem}_part_`) && n.endsWith ('.ogg')).sort ()
         : []
-    const txts = existsSync (partDir)
-        ? readdirSync (partDir).filter (n => n.startsWith (`${stem}_part_`) && n.endsWith ('.txt')).sort ()
-        : []
     if (!oggs.length) throw new Error (`no parts in ${partDir} — run ogg_split.js first`)
-    if (txts.length !== oggs.length) throw new Error (`${txts.length}/${oggs.length} parts transcribed — finish ogg2txt.js first`)
 
-    const transcript = txts.map (t => readFileSync (join (partDir, t), 'utf8')).join ('\n')
+    // filename-derived selection: expected sources come from each part .ogg (extension swap), so a broad
+    // .txt glob can't leak .label.txt siblings in; labeled mode requires EVERY label, plain mode only NONE
+    const bases   = oggs.map (n => n.replace (/\.ogg$/, ''))
+    const has     = name => existsSync (join (partDir, name))
+    const labeled = bases.filter (b => has (`${b}.label.txt`)).length
+    let mode, transcript
+    if (labeled === bases.length) {
+        mode = 'labeled'
+        transcript = bases.map (b => readFileSync (join (partDir, `${b}.label.txt`), 'utf8')).join ('\n')
+    } else if (!labeled && bases.every (b => has (`${b}.txt`))) {
+        mode = 'plain'
+        transcript = bases.map (b => readFileSync (join (partDir, `${b}.txt`), 'utf8')).join ('\n')
+    } else {
+        const want    = labeled ? '.label.txt' : '.txt'
+        const missing = bases.filter (b => !has (`${b}${want}`)).map (b => `${b}${want}`)
+        throw new Error (`${missing.length}/${bases.length} parts missing ${want} — ${missing.join (', ')}`)
+    }
+    console.log (`transcript: ${bases.length} parts (${mode})`)
     const system     = readFileSync (PROMPT_FILE, 'utf8')
 
     for (let attempt = 1; attempt <= RETRIES; attempt++) {

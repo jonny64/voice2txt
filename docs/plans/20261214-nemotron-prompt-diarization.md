@@ -49,9 +49,9 @@
 
 ### Task 4: summary end-to-end
 **Files:** Modify `ogg_summary_prompt.txt`
-- [ ] add the tag-carrying sentence (generic second-bracket wording)
-- [ ] local qwen4 envs + `OUT_DIR=out/nemotron node ogg_summary.js in/1790770744.46440_965625.ogg` → summary written; question lines carry `[spk:N]` where the source line had one
-- [ ] `git add`
+- [x] add the tag-carrying sentence (generic second-bracket wording)
+- [x] local qwen4 envs + `OUT_DIR=out/nemotron node ogg_summary.js in/1790770744.46440_965625.ogg` → summary written; question lines carry `[spk:N]` where the source line had one
+- [x] `git add`
 
 ### Task 5: quality pass
 - [ ] tag review over the 7 `.txt`: part_000 first line `[spk:0]`; 00:44–00:47 crosstalk → support question tagged (minority tag of its clip); per-clip consistency; clip flips noted, not fixed
