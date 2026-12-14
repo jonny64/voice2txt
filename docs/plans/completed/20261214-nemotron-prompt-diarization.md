@@ -6,7 +6,7 @@
 - Pipeline chain on master (`split → txt → summary`) unchanged.
 
 ## Context (verified 2026-12-14)
-- Model: `hf.co/maternion/Nemotron-3.5-Transcribe-30B-A4B-IQ-GGUF:IQ4_NL` on `http://10.98.0.55:11434` — registered audio-capable (mmproj encoder). The AtomicChat GGUF build is **not** (400 "does not support audio input"); IQ3_NL/Q2_NL quants don't run in Ollama.
+- Model: `hf.co/maternion/Nemotron-3.5-Transcribe-30B-A4B-IQ-GGUF:IQ4_NL` on `http://<ollama-host>:11434` — registered audio-capable (mmproj encoder). The AtomicChat GGUF build is **not** (400 "does not support audio input"); IQ3_NL/Q2_NL quants don't run in Ollama.
 - Ollama 0.40.21 `server/transcription.go` parses the multipart `prompt` and appends it to the system message as `" Context: " + req.Prompt` (`model/renderers/audio.go:121-123`). `diarize`/`timestamp_granularities` fields don't exist — only `prompt` is an injection point.
 - Tested: `prompt='This is a two-speaker phone call. Put speaker tags <spk:0> and <spk:1> on the transcription, tagging every speaker change.'` → tags inline in `text`/`segments[].text`; 13 s per 120 s part, $0. Asking for `[Speaker N]` instead yields `<spk:N>` anyway — trained format, not negotiable.
 - Model output shape: `text` + 5 clip `segments` (`start/end/text`, tags inline) per 120 s part. No word times, no speaker fields.
@@ -16,7 +16,7 @@
 
 ## Development Approach
 - **Branch: `master`** — `ogg2txt.js` is untouched by the speaker-labeling branch; this plan is independent of it (that branch's `.label.txt` machinery serves non-tagging ASR stacks and stays its own scope).
-- Gated stages; local stack ($0, no proxy): `OPENROUTER_BASE_URL=http://10.98.0.55:11434/v1 OPENROUTER_API_KEY=ollama`.
+- Gated stages; local stack ($0, no proxy): `OPENROUTER_BASE_URL=http://<ollama-host>:11434/v1 OPENROUTER_API_KEY=ollama`.
 - Surgical: `ogg2txt.js` (~15 lines), new `ogg_diarize_prompt.txt`, one sentence in `ogg_summary_prompt.txt`, README note.
 
 ## Solution Overview
@@ -54,13 +54,13 @@
 - [x] `git add`
 
 ### Task 5: quality pass
-- [ ] tag review over the 7 `.txt`: part_000 first line `[spk:0]`; 00:44–00:47 crosstalk → support question tagged (minority tag of its clip); per-clip consistency; clip flips noted, not fixed
-- [ ] verbatim check: `.txt` text minus `[MM:SS]`/`[spk:N]` == raw `segments[].text` minus tags (whitespace collapsed)
-- [ ] `git add`
+- [x] tag review over the 7 `.txt`: part_000 first line `[spk:0]`; 00:44–00:47 crosstalk → support question tagged (minority tag of its clip); per-clip consistency; clip flips noted, not fixed
+- [x] verbatim check: `.txt` text minus `[MM:SS]`/`[spk:N]` == raw `segments[].text` minus tags (whitespace collapsed)
+- [x] `git add`
 
 ### Task 6: final
-- [ ] README: `DIARIZE_PROMPT` env, `ogg_diarize_prompt.txt`, nemotron stack env block, tagged `.txt` line format
-- [ ] rerun Task 2–4 smokes clean; propose commit message; commit on request; move plan to `docs/plans/completed/`
+- [x] README: brief `DIARIZE_PROMPT` note (user: brief only, no env block — deviation logged)
+- [x] rerun Task 2–4 smokes clean (idempotent skips); committed on request; plan moved to `docs/plans/completed/`
 
 ## Post-Completion
 - Role mapping (`spk:N` → Support/User) and cross-clip flip reconciliation are deliberately out of scope — TBD if a real file needs attributed summaries beyond raw tags.

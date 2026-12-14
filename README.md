@@ -63,6 +63,12 @@ deleting `out/<stem>/` first.
 Endpoint / key / models live at the top of `ogg2txt.js` (STT) and `ogg_summary.js` (chat) —
 swap there to change provider. Defaults: OpenRouter, `openai/whisper-large-v3`, `z-ai/glm-5.3-flash`.
 
+## Diarization
+
+`DIARIZE_PROMPT=ogg_diarize_prompt.txt` (env, `ogg2txt.js`) — sends the prompt file as the ASR
+`prompt` field; the model then emits inline `<spk:N>` tags and `.txt` lines become
+`[MM:SS] [spk:N] text`. Unset → requests unchanged. Tag ids are clip-local (not stable across parts).
+
 ## Cost
 
 ~$0.0009 per 2-min chunk ≈ $0.024 per 50-min file (+4% overlap audio; whisper-large-v3, measured 2026-09).
