@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// ogg2txt.js <in/file.ogg> [max_parts] — transcribe out/<stem>/<stem>_part_*.ogg via OpenRouter Whisper (verbose_json).
+// ogg2txt.js <in/file.ogg> [max_parts] — transcribe out/<stem>/<stem>_part_*.ogg via the ASR endpoint (envs: BASE_URL/API_KEY/ASR_MODEL — OpenRouter Whisper or local Ollama), verbose_json.
 // Per part: <part>.json (raw response) + <part>.txt (lines "[MM:SS] text", absolute time in the source file).
-// Idempotent: skips parts that already have a .txt. All missing parts are transcribed in parallel (Promise.allSettled).
-const {existsSync, readdirSync, readFileSync, writeFileSync} = require ('node:fs')
+// Idempotent: skips parts that already have a .txt. Missing parts are transcribed sequentially (one ASR request at a time).
+const {existsSync, readdirSync, readFileSync, writeFileSync, unlinkSync} = require ('node:fs')
 const {basename, join} = require ('node:path')
+const {spawnSync} = require ('node:child_process')
 
 ////////////////////////////////////////////////////////////////////////////////
 // provider constants — swap here to change endpoint/key/model
@@ -56,12 +57,14 @@ async function main () {
     }
 
     let costSum = 0
-    const results = await Promise.allSettled (batch.map (p => _transcribe (p, parts.length)))
-
-    let fail = 0
-    for (const r of results) {
-        if (r.status === 'fulfilled') costSum += r.value
-        else fail++
+    let fail    = 0
+    for (const p of batch) {
+        try {
+            costSum += await _transcribe (p, parts.length)
+        }
+        catch (err) {
+            fail++
+        }
     }
     console.log (`done: ok=${batch.length - fail} skipped=${skipped} failed=${fail} cost=$${costSum}`)
     process.exit (fail ? 1 : 0)
@@ -70,10 +73,16 @@ async function main () {
 
 async function _transcribe ({part, i, base}, total) {
 
+    // Ollama's /audio/transcriptions accepts WAV only; OpenRouter accepts both — convert unconditionally, one code path
+    const wav = `${base}.wav`
+    const c = spawnSync ('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', `${base}.ogg`, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', wav], {stdio: 'inherit'})
+    if (c.status !== 0) throw new Error (`${part}: wav conversion failed (${c.status ?? c.error?.message})`)
+
     const fd = new FormData ()
     fd.append ('model', MODEL)
     fd.append ('response_format', 'verbose_json')
-    fd.append ('file', new Blob ([readFileSync (`${base}.ogg`)], {type: 'audio/ogg'}), part)
+    fd.append ('file', new Blob ([readFileSync (wav)], {type: 'audio/wav'}), part.replace (/\.ogg$/, '.wav'))
+    unlinkSync (wav) // the Blob already holds the bytes in memory
 
     for (let attempt = 1; attempt <= RETRIES; attempt++) {
         try {
@@ -94,7 +103,8 @@ async function _transcribe ({part, i, base}, total) {
 
             writeFileSync (`${base}.json`, body)
             const off = parseInt (part.match (/_part_(\d+)\.ogg$/) [1], 10) * STRIDE
-            const txt = j.segments.map (sg => `${_ts (off + sg.start)}${sg.text}`).join ('\n') + (j.segments.length ? '\n' : '')
+            // qwen3-asr prefixes every segment with "language <lang><asr_text>" — strip it; leading space normalized to whisper's format
+            const txt = j.segments.map (sg => `${_ts (off + sg.start)}${sg.text.replace (/^language [^<]*<asr_text>/, '').replace (/^\s*/, ' ')}`).join ('\n') + (j.segments.length ? '\n' : '')
             writeFileSync (`${base}.txt`, txt)
             const cost = j.usage?.cost ?? 0
             console.log (`[${i}/${total}] ${part} -> ${txt.length} chars ($${cost})`)
